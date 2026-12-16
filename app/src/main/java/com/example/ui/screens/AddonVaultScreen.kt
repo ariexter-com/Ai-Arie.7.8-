@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,12 +25,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.IosShare
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -39,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.backup.BackupResult
 import com.example.data.local.BlenderAddonEntity
 import com.example.data.model.AddonForgeState
 import com.example.data.model.BlenderCategory
@@ -65,15 +73,34 @@ fun AddonVaultScreen(
     preferences: UserPreferences,
     forgeState: AddonForgeState,
     savedAddons: List<BlenderAddonEntity>,
+    lastBackupResult: BackupResult?,
     onForgeArtifact: (String, ForgeTargetType, BlenderCategory, String, String) -> Unit,
     onDismissForgeStatus: () -> Unit,
     onCopyCode: (String) -> Unit,
     onExportFile: (String, String, String) -> Unit,
     onSpeakSummary: (String) -> Unit,
     onDeleteAddon: (Long) -> Unit,
+    onToggleAutoBackup: (Boolean) -> Unit,
+    onSelectBackupFolder: (Uri) -> Unit,
+    onRunBackupNow: () -> Unit,
+    onRestoreBackup: (Uri) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isId = preferences.uiLanguage == UiLanguage.INDONESIAN
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            onSelectBackupFolder(uri)
+        }
+    }
+    val restorePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onRestoreBackup(uri)
+        }
+    }
     var targetType by rememberSaveable { mutableStateOf(ForgeTargetType.BLENDER_ADDON) }
     var titleName by rememberSaveable { mutableStateOf("") }
     var selectedCategory by rememberSaveable { mutableStateOf(BlenderCategory.MESH_MODELING) }
@@ -135,6 +162,18 @@ fun AddonVaultScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            item {
+                AutoBackupFolderCard(
+                    preferences = preferences,
+                    lastBackupResult = lastBackupResult,
+                    isId = isId,
+                    onToggleAutoBackup = onToggleAutoBackup,
+                    onPickFolder = { folderPickerLauncher.launch(null) },
+                    onBackupNow = onRunBackupNow,
+                    onRestoreJson = { restorePickerLauncher.launch(arrayOf("application/json", "*/*")) }
+                )
             }
 
             item {
@@ -606,3 +645,165 @@ private fun SavedArtifactCard(
         }
     }
 }
+
+@Composable
+private fun AutoBackupFolderCard(
+    preferences: UserPreferences,
+    lastBackupResult: BackupResult?,
+    isId: Boolean,
+    onToggleAutoBackup: (Boolean) -> Unit,
+    onPickFolder: () -> Unit,
+    onBackupNow: () -> Unit,
+    onRestoreJson: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant,
+                RoundedCornerShape(20.dp)
+            )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isId) "Auto-Backup Terformat ke Folder" else "Formatted Auto-Backup to Folder",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isId) {
+                            "Otomatis simpan ke subfolder rapi saat kode/skill baru dibuat."
+                        } else {
+                            "Automatically saves into organized subfolders when new code or skills are created."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = preferences.autoBackupEnabled,
+                    onCheckedChange = onToggleAutoBackup,
+                    modifier = Modifier.testTag("auto_backup_switch")
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val activeFolder = preferences.backupFolderLabel.ifBlank {
+                        if (isId) "Folder Aplikasi (ArieBackup)" else "App Folder (ArieBackup)"
+                    }
+                    Text(
+                        text = if (isId) "Folder Aktif: $activeFolder" else "Active Folder: $activeFolder",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "Blender_Addons/*.py • Python_Scripts/*.py • Java_Classes/*.java • Backups_JSON/arie_7_8_backup.json",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = MonoFontFamily,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (lastBackupResult != null) {
+                        Spacer(Modifier.height(2.dp))
+                        val statusText = if (lastBackupResult.success) {
+                            if (isId) {
+                                "Terakhir dibackup: ${lastBackupResult.timestampLabel} (${lastBackupResult.artifactFilesWritten} file ke ${lastBackupResult.destinationLabel})"
+                            } else {
+                                "Last backup: ${lastBackupResult.timestampLabel} (${lastBackupResult.artifactFilesWritten} files to ${lastBackupResult.destinationLabel})"
+                            }
+                        } else {
+                            if (isId) {
+                                "Backup gagal: ${lastBackupResult.errorMessage ?: "Error"}"
+                            } else {
+                                "Backup failed: ${lastBackupResult.errorMessage ?: "Error"}"
+                            }
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (lastBackupResult.success) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPickFolder,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("pick_backup_folder_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CreateNewFolder,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isId) "Pilih Folder" else "Pick Folder")
+                }
+
+                Button(
+                    onClick = onBackupNow,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("backup_now_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Backup,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isId) "Backup Sekarang" else "Backup Now")
+                }
+
+                OutlinedButton(
+                    onClick = onRestoreJson,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("restore_backup_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Restore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isId) "Restore JSON" else "Restore JSON")
+                }
+            }
+        }
+    }
+}
+

@@ -127,10 +127,11 @@ class ArieTtsManager(context: Context) : TextToSpeech.OnInitListener {
         rawText: String,
         utteranceId: String = "arie_${System.currentTimeMillis()}",
         languageMode: TtsLanguageMode,
-        voiceProfile: ArieVoiceProfile = ArieVoiceProfile.CHARON_WARM,
+        voiceProfile: ArieVoiceProfile = ArieVoiceProfile.FENRIR_ANIME,
         useNeuralVoice: Boolean = true,
         speechRate: Float = 1.0f,
-        pitch: Float = 0.94f
+        pitch: Float = 0.88f,
+        fallbackToReferenceSampleOnError: Boolean = false
     ) {
         val cleanText = sanitizeForSpeech(rawText, languageMode)
         if (cleanText.isBlank()) return
@@ -140,7 +141,7 @@ class ArieTtsManager(context: Context) : TextToSpeech.OnInitListener {
         val targetLocale = resolveLocale(cleanText, languageMode)
         val localeTag = targetLocale.toLanguageTag()
 
-        if (useNeuralVoice && voiceProfile != ArieVoiceProfile.DEVICE_OFFLINE) {
+        if (useNeuralVoice) {
             activeSpeakJob = scope.launch {
                 _state.value = _state.value.copy(
                     isSynthesizing = true,
@@ -159,12 +160,23 @@ class ArieTtsManager(context: Context) : TextToSpeech.OnInitListener {
                 )
 
                 if (!neuralSucceeded) {
-                    Log.w(TAG, "Falling back to enhanced local TextToSpeech for utterance=$utteranceId")
-                    speakWithDeviceTts(cleanText, utteranceId, targetLocale, speechRate, pitch)
+                    when (resolveOfflineFallbackRoute(fallbackToReferenceSampleOnError)) {
+                        OfflineFallbackRoute.NATURAL_MALE_SAMPLE -> {
+                            Log.w(TAG, "Neural welcome unavailable; playing natural male reference audio")
+                            playAvatarReferenceSample()
+                        }
+                        OfflineFallbackRoute.MALE_DEVICE_TTS -> {
+                            Log.w(TAG, "Falling back to male-filtered local TextToSpeech for utterance=$utteranceId")
+                            speakWithDeviceTts(cleanText, utteranceId, targetLocale, speechRate, pitch)
+                        }
+                    }
                 }
             }
         } else {
-            speakWithDeviceTts(cleanText, utteranceId, targetLocale, speechRate, pitch)
+            when (resolveOfflineFallbackRoute(fallbackToReferenceSampleOnError)) {
+                OfflineFallbackRoute.NATURAL_MALE_SAMPLE -> playAvatarReferenceSample()
+                OfflineFallbackRoute.MALE_DEVICE_TTS -> speakWithDeviceTts(cleanText, utteranceId, targetLocale, speechRate, pitch)
+            }
         }
     }
 
@@ -363,7 +375,8 @@ class ArieTtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
 
         engine.setSpeechRate(speechRate.coerceIn(0.6f, 1.6f))
-        engine.setPitch(pitch.coerceIn(0.6f, 1.5f))
+        // Keep local fallback strictly in a warm male register
+        engine.setPitch(clampMaleFallbackPitch(pitch))
 
         _state.value = _state.value.copy(
             isSynthesizing = false,
@@ -378,24 +391,80 @@ class ArieTtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     private fun selectBestNaturalVoice(engine: TextToSpeech, targetLocale: Locale): AndroidTtsVoice? {
         return try {
-            val matching = engine.voices
-                ?.filter { v ->
-                    v.locale.language.equals(targetLocale.language, ignoreCase = true) &&
-                        AndroidTtsVoice.LATENCY_VERY_HIGH >= v.latency
-                }
-                .orEmpty()
+            val voices = engine.voices.orEmpty()
+            val candidates = voices.map { v ->
+                VoiceCandidate(
+                    name = v.name,
+                    language = v.locale.language,
+                    quality = v.quality,
+                    latency = v.latency,
+                    isNetworkConnectionRequired = v.isNetworkConnectionRequired
+                )
+            }
+            val bestName = selectBestMaleVoiceCandidate(candidates, targetLocale.language)?.name ?: return null
+            voices.firstOrNull { it.name == bestName }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not inspect local TTS voices", e)
+            null
+        }
+    }
 
-            matching.maxByOrNull { v ->
+    internal enum class OfflineFallbackRoute {
+        NATURAL_MALE_SAMPLE,
+        MALE_DEVICE_TTS
+    }
+
+    internal data class VoiceCandidate(
+        val name: String,
+        val language: String,
+        val quality: Int,
+        val latency: Int,
+        val isNetworkConnectionRequired: Boolean
+    )
+
+    companion object {
+        private val FEMALE_TOKENS = listOf(
+            "female", "woman", "girl", "aoede", "kore", "leda", "samantha",
+            "karen", "victoria", "tessa", "moira", "fiona", "veena",
+            "id-id-x-idc", "en-us-x-sfg", "en-us-x-tpf", "en-us-x-iob", "-f-"
+        )
+        private val MALE_TOKENS = listOf(
+            "male", "man", "idd", "ide", "iol", "iom", "tpd", "-b-", "-d-"
+        )
+
+        internal fun clampMaleFallbackPitch(pitch: Float): Float = pitch.coerceIn(0.75f, 0.94f)
+
+        internal fun resolveOfflineFallbackRoute(preferNaturalSample: Boolean): OfflineFallbackRoute {
+            return if (preferNaturalSample) {
+                OfflineFallbackRoute.NATURAL_MALE_SAMPLE
+            } else {
+                OfflineFallbackRoute.MALE_DEVICE_TTS
+            }
+        }
+
+        internal fun isFemaleVoiceName(voiceName: String): Boolean {
+            val lower = voiceName.lowercase()
+            return FEMALE_TOKENS.any { token -> token in lower }
+        }
+
+        internal fun selectBestMaleVoiceCandidate(
+            candidates: Collection<VoiceCandidate>,
+            targetLanguage: String
+        ): VoiceCandidate? {
+            val matching = candidates.filter { v ->
+                v.language.equals(targetLanguage, ignoreCase = true) &&
+                    AndroidTtsVoice.LATENCY_VERY_HIGH >= v.latency &&
+                    !isFemaleVoiceName(v.name)
+            }
+            return matching.maxByOrNull { v ->
                 val name = v.name.lowercase()
                 var score = v.quality
+                if (MALE_TOKENS.any { it in name }) score += 800
                 if ("neural" in name || "wavenet" in name || "natural" in name || "studio" in name) score += 500
                 if ("x-" in name || "language" in name) score += 50
                 if (!v.isNetworkConnectionRequired) score += 100
                 score
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Could not inspect local TTS voices", e)
-            null
         }
     }
 

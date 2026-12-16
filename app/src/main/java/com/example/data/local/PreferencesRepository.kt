@@ -35,6 +35,10 @@ class PreferencesRepository(private val context: Context) {
         val DEEP_THINKING = booleanPreferencesKey("deep_thinking")
         val AGENT_MODE = booleanPreferencesKey("agent_mode")
         val ACTIVE_SKILL_ID = longPreferencesKey("active_skill_id")
+        val AUTO_BACKUP_ENABLED = booleanPreferencesKey("auto_backup_enabled")
+        val BACKUP_FOLDER_URI = stringPreferencesKey("backup_folder_uri")
+        val BACKUP_FOLDER_LABEL = stringPreferencesKey("backup_folder_label")
+        val CUSTOM_CUTSCENE_URI = stringPreferencesKey("custom_cutscene_uri")
     }
 
     val preferences: Flow<UserPreferences> = context.dataStore.data.map { prefs ->
@@ -43,14 +47,18 @@ class PreferencesRepository(private val context: Context) {
             uiLanguage = UiLanguage.fromCode(prefs[Keys.UI_LANGUAGE] ?: UiLanguage.INDONESIAN.code),
             ttsLanguageMode = TtsLanguageMode.fromCode(prefs[Keys.TTS_LANGUAGE] ?: TtsLanguageMode.AUTO.code),
             voiceVisualizerStyle = VoiceVisualizerStyle.fromId(prefs[Keys.VOICE_VISUALIZER] ?: VoiceVisualizerStyle.WAVE_PULSE.id),
-            voiceProfile = ArieVoiceProfile.fromId(prefs[Keys.VOICE_PROFILE] ?: ArieVoiceProfile.CHARON_WARM.id),
+            voiceProfile = ArieVoiceProfile.fromId(prefs[Keys.VOICE_PROFILE] ?: ArieVoiceProfile.FENRIR_ANIME.id),
             neuralTtsEnabled = prefs[Keys.NEURAL_TTS] ?: true,
             ttsSpeechRate = prefs[Keys.TTS_RATE] ?: 1.0f,
-            ttsPitch = prefs[Keys.TTS_PITCH] ?: 0.94f,
+            ttsPitch = prefs[Keys.TTS_PITCH] ?: 0.88f,
             autoSpeakReplies = prefs[Keys.AUTO_SPEAK] ?: true,
             deepThinkingEnabled = prefs[Keys.DEEP_THINKING] ?: true,
             agentModeEnabled = prefs[Keys.AGENT_MODE] ?: true,
-            activeSkillId = prefs[Keys.ACTIVE_SKILL_ID] ?: 1L
+            activeSkillId = prefs[Keys.ACTIVE_SKILL_ID] ?: 1L,
+            autoBackupEnabled = prefs[Keys.AUTO_BACKUP_ENABLED] ?: true,
+            backupFolderUri = prefs[Keys.BACKUP_FOLDER_URI] ?: "",
+            backupFolderLabel = prefs[Keys.BACKUP_FOLDER_LABEL] ?: "",
+            customCutsceneUri = prefs[Keys.CUSTOM_CUTSCENE_URI] ?: ""
         )
     }
 
@@ -100,5 +108,20 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setActiveSkillId(skillId: Long) {
         context.dataStore.edit { it[Keys.ACTIVE_SKILL_ID] = skillId }
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_BACKUP_ENABLED] = enabled }
+    }
+
+    suspend fun setBackupFolder(uri: String, label: String) {
+        context.dataStore.edit {
+            it[Keys.BACKUP_FOLDER_URI] = uri
+            it[Keys.BACKUP_FOLDER_LABEL] = label
+        }
+    }
+
+    suspend fun setCustomCutsceneUri(uri: String) {
+        context.dataStore.edit { it[Keys.CUSTOM_CUTSCENE_URI] = uri }
     }
 }

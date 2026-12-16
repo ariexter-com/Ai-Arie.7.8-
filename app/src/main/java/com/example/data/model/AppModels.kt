@@ -117,49 +117,41 @@ enum class ArieVoiceProfile(
     val subtitleEn: String,
     val subtitleId: String
 ) {
+    FENRIR_ANIME(
+        id = "fenrir_anime",
+        voiceName = "Fenrir",
+        labelEn = "Arie Anime Hero (Male)",
+        labelId = "Arie Anime Protagonis (Pria)",
+        subtitleEn = "Charismatic, expressive anime male protagonist voice",
+        subtitleId = "Suara pria anime ekspresif, karismatik, & natural (Default)"
+    ),
     CHARON_WARM(
         id = "charon_warm",
         voiceName = "Charon",
-        labelEn = "Arie Warm Male (Reference Style)",
-        labelId = "Arie Pria Hangat (Mirip Contoh)",
-        subtitleEn = "Natural, calm conversational male voice for ID & EN",
-        subtitleId = "Suara pria natural, santai, & hangat untuk ID & EN"
-    ),
-    ORUS_STUDIO(
-        id = "orus_studio",
-        voiceName = "Orus",
-        labelEn = "Arie Studio Deep",
-        labelId = "Arie Studio Dalam",
-        subtitleEn = "Steady, authoritative developer voice",
-        subtitleId = "Suara pria studio yang tegas dan tenang"
+        labelEn = "Arie Anime Mentor (Warm Male)",
+        labelId = "Arie Anime Mentor (Pria Hangat)",
+        subtitleEn = "Calm, natural conversational male voice (Reference Style)",
+        subtitleId = "Suara pria natural, santai, & hangat mirip contoh suara"
     ),
     PUCK_FRIENDLY(
         id = "puck_friendly",
         voiceName = "Puck",
-        labelEn = "Arie Upbeat Companion",
-        labelId = "Arie Ramah Energik",
-        subtitleEn = "Lively, expressive conversational tone",
-        subtitleId = "Nada ceria dan ekspresif untuk diskusi cepat"
+        labelEn = "Arie Anime Senpai (Upbeat Male)",
+        labelId = "Arie Anime Senpai (Pria Energik)",
+        subtitleEn = "Youthful, lively male anime companion voice",
+        subtitleId = "Suara pria anime muda yang ceria dan bertenaga"
     ),
-    AOEDE_CLEAR(
-        id = "aoede_clear",
-        voiceName = "Aoede",
-        labelEn = "Arie Clear Female",
-        labelId = "Arie Wanita Jernih",
-        subtitleEn = "Articulate, bright studio narrator",
-        subtitleId = "Suara narator wanita jernih dan artikulatif"
-    ),
-    DEVICE_OFFLINE(
-        id = "device_offline",
-        voiceName = "device",
-        labelEn = "Device Offline TTS",
-        labelId = "TTS Offline Perangkat",
-        subtitleEn = "Instant local Android speech engine (no network)",
-        subtitleId = "Mesin suara lokal Android instan tanpa internet"
+    ORUS_STUDIO(
+        id = "orus_studio",
+        voiceName = "Orus",
+        labelEn = "Arie Deep Assassin (Male)",
+        labelId = "Arie Assassin Dalam (Pria Tegas)",
+        subtitleEn = "Cool, deep, steady male cyber-assassin voice",
+        subtitleId = "Suara pria dalam yang tenang, dingin, dan berwibawa"
     );
 
     companion object {
-        fun fromId(id: String): ArieVoiceProfile = entries.find { it.id == id } ?: CHARON_WARM
+        fun fromId(id: String): ArieVoiceProfile = entries.find { it.id == id } ?: FENRIR_ANIME
     }
 }
 
@@ -175,14 +167,18 @@ data class UserPreferences(
     val uiLanguage: UiLanguage = UiLanguage.INDONESIAN,
     val ttsLanguageMode: TtsLanguageMode = TtsLanguageMode.AUTO,
     val voiceVisualizerStyle: VoiceVisualizerStyle = VoiceVisualizerStyle.WAVE_PULSE,
-    val voiceProfile: ArieVoiceProfile = ArieVoiceProfile.CHARON_WARM,
+    val voiceProfile: ArieVoiceProfile = ArieVoiceProfile.FENRIR_ANIME,
     val neuralTtsEnabled: Boolean = true,
     val ttsSpeechRate: Float = 1.0f,
-    val ttsPitch: Float = 0.94f,
+    val ttsPitch: Float = 0.88f,
     val autoSpeakReplies: Boolean = true,
     val deepThinkingEnabled: Boolean = true,
     val agentModeEnabled: Boolean = true,
-    val activeSkillId: Long = 1L
+    val activeSkillId: Long = 1L,
+    val autoBackupEnabled: Boolean = true,
+    val backupFolderUri: String = "",
+    val backupFolderLabel: String = "",
+    val customCutsceneUri: String = ""
 )
 
 data class GeneratedAddonPackage(

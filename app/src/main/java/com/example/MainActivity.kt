@@ -8,6 +8,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -49,9 +54,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.model.AppThemeId
 import com.example.data.model.UiLanguage
 import com.example.firebase.configureAppCheck
 import com.example.ui.screens.AddonVaultScreen
+import com.example.ui.screens.AnimeWelcomeLockScreen
 import com.example.ui.screens.SkillsScreen
 import com.example.ui.screens.StudioChatScreen
 import com.example.ui.screens.ThemeTtsScreen
@@ -108,15 +115,56 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val preferences by viewModel.preferences.collectAsStateWithLifecycle()
-            ArieAiTheme(themeId = preferences.themeId) {
+            val lockState by viewModel.lockState.collectAsStateWithLifecycle()
+            val activeTheme = if (!lockState.isUnlocked && !preferences.themeId.isDark) {
+                AppThemeId.BLENDER_STUDIO
+            } else {
+                preferences.themeId
+            }
+            ArieAiTheme(themeId = activeTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    ArieAiApp(viewModel = viewModel)
+                    AnimatedContent(
+                        targetState = lockState.isUnlocked,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(320)) togetherWith
+                                fadeOut(animationSpec = tween(240))
+                        },
+                        label = "app_lock_transition"
+                    ) { unlocked ->
+                        if (!unlocked) {
+                            val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
+                            AnimeWelcomeLockScreen(
+                                lockState = lockState,
+                                uiLanguage = preferences.uiLanguage,
+                                customCutsceneUri = preferences.customCutsceneUri,
+                                ttsState = ttsState,
+                                onSelectLanguage = viewModel::setUiLanguage,
+                                onAutoPlayWelcomeVoice = viewModel::playAutoAnimeWelcomeVoice,
+                                onUnlockAttempt = viewModel::attemptUnlock,
+                                onClearError = viewModel::clearLockError
+                            )
+                        } else {
+                            ArieAiApp(viewModel = viewModel)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            viewModel.onAppBackgrounded()
+        }
+        super.onStop()
     }
 }
 
@@ -134,6 +182,7 @@ private fun ArieAiApp(viewModel: ArieViewModel) {
     val streamState by viewModel.streamState.collectAsStateWithLifecycle()
     val forgeState by viewModel.forgeState.collectAsStateWithLifecycle()
     val ttsState by viewModel.ttsState.collectAsStateWithLifecycle()
+    val lastBackupResult by viewModel.lastBackupResult.collectAsStateWithLifecycle()
 
     val isId = preferences.uiLanguage == UiLanguage.INDONESIAN
 
@@ -254,12 +303,17 @@ private fun ArieAiApp(viewModel: ArieViewModel) {
                             preferences = preferences,
                             forgeState = forgeState,
                             savedAddons = savedAddons,
+                            lastBackupResult = lastBackupResult,
                             onForgeArtifact = viewModel::forgeArtifact,
                             onDismissForgeStatus = viewModel::resetForgeState,
                             onCopyCode = copyToClipboard,
                             onExportFile = exportCodeFile,
                             onSpeakSummary = { text -> viewModel.speakText(text) },
-                            onDeleteAddon = viewModel::deleteAddon
+                            onDeleteAddon = viewModel::deleteAddon,
+                            onToggleAutoBackup = viewModel::setAutoBackupEnabled,
+                            onSelectBackupFolder = viewModel::onBackupFolderSelected,
+                            onRunBackupNow = viewModel::runBackupNow,
+                            onRestoreBackup = viewModel::restoreBackupFromUri
                         )
                     }
 
@@ -288,7 +342,10 @@ private fun ArieAiApp(viewModel: ArieViewModel) {
                             onToggleAutoSpeak = viewModel::setAutoSpeak,
                             onPlayReferenceSample = viewModel::playAvatarReferenceSample,
                             onSpeakSample = viewModel::speakWithExplicitLocale,
-                            onStopSpeak = viewModel::stopSpeaking
+                            onStopSpeak = viewModel::stopSpeaking,
+                            onLockApp = viewModel::lockAppNow,
+                            onPickCustomCutscene = viewModel::setCustomCutsceneVideo,
+                            onResetCustomCutscene = viewModel::resetCutsceneVideo
                         )
                     }
                 }

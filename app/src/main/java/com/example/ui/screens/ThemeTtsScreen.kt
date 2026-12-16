@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,8 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -32,6 +39,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -39,12 +47,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.AppThemeId
 import com.example.data.model.ArieVoiceProfile
 import com.example.data.model.TtsLanguageMode
@@ -52,6 +66,7 @@ import com.example.data.model.UiLanguage
 import com.example.data.model.UserPreferences
 import com.example.data.model.VoiceVisualizerStyle
 import com.example.tts.TtsPlaybackState
+import com.example.ui.components.ArieCinematic995Background
 import com.example.ui.components.TtsLiveBanner
 import com.example.ui.theme.colorSchemeForTheme
 import java.util.Locale
@@ -72,10 +87,21 @@ fun ThemeTtsScreen(
     onPlayReferenceSample: () -> Unit,
     onSpeakSample: (String, TtsLanguageMode) -> Unit,
     onStopSpeak: () -> Unit,
+    onLockApp: () -> Unit,
+    onPickCustomCutscene: (Uri) -> Unit,
+    onResetCustomCutscene: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isId = preferences.uiLanguage == UiLanguage.INDONESIAN
     val isPlayingRef = ttsState.isSpeaking && ttsState.activeUtteranceId == "avatar_reference_sample"
+    var showBgPreview by remember { mutableStateOf(false) }
+    val videoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            onPickCustomCutscene(uri)
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -208,15 +234,15 @@ fun ThemeTtsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isId) "Suara Neural AI (Natural)" else "Neural AI Voice (Natural)",
+                                    text = if (isId) "Suara Anime Pria Neural (Non-Robot)" else "Neural Male Anime Voice (Natural)",
                                     style = MaterialTheme.typography.bodyLarge,
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
                                     text = if (isId) {
-                                        "Suara mirip manusia via Gemini TTS (otomatis cadangan offline)"
+                                        "100% suara pria bergaya anime tanpa suara robot & tanpa suara wanita"
                                     } else {
-                                        "Lifelike Gemini TTS voice with automatic offline fallback"
+                                        "100% male anime-style voice (no female or robotic TTS)"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -230,7 +256,7 @@ fun ThemeTtsScreen(
                         }
 
                         Text(
-                            text = if (isId) "Pilih Karakter Suara Avatar" else "Select Avatar Voice Character",
+                            text = if (isId) "Pilih Karakter Suara Anime Pria (Full Male)" else "Select Male Anime Voice Character",
                             style = MaterialTheme.typography.labelLarge
                         )
 
@@ -410,14 +436,14 @@ fun ThemeTtsScreen(
 
                         Column {
                             Text(
-                                text = (if (isId) "Nada Suara Offline (Pitch): " else "Offline Pitch: ") +
+                                text = (if (isId) "Nada Suara Pria (Pitch): " else "Male Voice Pitch: ") +
                                     String.format(Locale.US, "%.2fx", preferences.ttsPitch),
                                 style = MaterialTheme.typography.labelLarge
                             )
                             Slider(
-                                value = preferences.ttsPitch,
+                                value = preferences.ttsPitch.coerceIn(0.65f, 1.0f),
                                 onValueChange = onChangePitch,
-                                valueRange = 0.6f..1.5f,
+                                valueRange = 0.65f..1.0f,
                                 modifier = Modifier.testTag("tts_pitch_slider")
                             )
                         }
@@ -584,6 +610,124 @@ fun ThemeTtsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            item {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isId) "Kunci Aplikasi & Auto-Lock 20 Detik" else "App Lock & 20s Auto-Lock",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = if (isId) {
+                                "Aplikasi selalu meminta akun dan kata sandi saat dibuka serta mengunci otomatis setelah keluar/ditutup selama 20 detik."
+                            } else {
+                                "The app requires your account and password on launch and auto-locks 20 seconds after leaving."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = { showBgPreview = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("preview_9_95s_bg_button")
+                        ) {
+                            Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isId) "Tonton Video Katsin 9.95 Detik" else "Watch 9.95s Cutscene Video")
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    videoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("pick_custom_cutscene_button")
+                            ) {
+                                Text(if (isId) "Pilih Video Sendiri" else "Pick Video")
+                            }
+                            if (preferences.customCutsceneUri.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = onResetCustomCutscene,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("reset_cutscene_button")
+                                ) {
+                                    Text(if (isId) "Reset 9.95d" else "Reset 9.95s")
+                                }
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onLockApp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("lock_app_now_button")
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (isId) "Kunci Aplikasi Sekarang" else "Lock App Now")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBgPreview) {
+        Dialog(
+            onDismissRequest = { showBgPreview = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                ArieCinematic995Background(
+                    isId = isId,
+                    customCutsceneUri = preferences.customCutsceneUri,
+                    showTimelineHud = true,
+                    showLetterboxBars = true
+                )
+                IconButton(
+                    onClick = { showBgPreview = false },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(16.dp)
+                        .size(48.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f), CircleShape)
+                        .testTag("close_bg_preview_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = if (isId) "Tutup pratinjau" else "Close preview",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }

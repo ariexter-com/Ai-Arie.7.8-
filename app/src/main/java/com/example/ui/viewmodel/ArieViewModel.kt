@@ -2,11 +2,18 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.security.AppLockManager
+import com.example.security.AppLockState
+import com.example.security.LockReason
 import com.example.data.ai.ArieAiRepository
+import com.example.data.backup.AutoBackupManager
+import com.example.data.backup.BackupResult
 import com.example.data.local.ArieDatabase
 import com.example.data.local.BlenderAddonEntity
 import com.example.data.local.ChatMessageEntity
@@ -49,6 +56,7 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = PreferencesRepository(application)
     private val aiRepo = ArieAiRepository()
     private val ttsManager = ArieTtsManager(application)
+    private val backupManager = AutoBackupManager(application)
 
     val preferences: StateFlow<UserPreferences> = prefsRepo.preferences
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
@@ -73,6 +81,14 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _forgeState = MutableStateFlow<AddonForgeState>(AddonForgeState.Idle)
     val forgeState: StateFlow<AddonForgeState> = _forgeState.asStateFlow()
+
+    private val _lastBackupResult = MutableStateFlow<BackupResult?>(null)
+    val lastBackupResult: StateFlow<BackupResult?> = _lastBackupResult.asStateFlow()
+
+    private val _lockState = MutableStateFlow(AppLockState())
+    val lockState: StateFlow<AppLockState> = _lockState.asStateFlow()
+
+    private var backgroundedAtMs: Long? = null
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
@@ -138,6 +154,9 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         )
                         _streamState.value = AiStreamState.Idle
+                        if (preferences.value.autoBackupEnabled) {
+                            runBackupInternal(showToast = false)
+                        }
                         if (currentPrefs.autoSpeakReplies) {
                             speakText(result.finalResponse, "msg_$insertedId")
                         }
@@ -173,6 +192,9 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         )
                         _streamState.value = AiStreamState.Idle
+                        if (preferences.value.autoBackupEnabled) {
+                            runBackupInternal(showToast = false)
+                        }
 
                         if (currentPrefs.autoSpeakReplies) {
                             speakText(reply, "msg_$insertedId")
@@ -260,6 +282,9 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
                 )
 
                 _forgeState.value = AddonForgeState.Success(pkg)
+                if (preferences.value.autoBackupEnabled) {
+                    runBackupInternal(showToast = false)
+                }
                 _toastEvents.emit(
                     if (currentPrefs.uiLanguage == UiLanguage.INDONESIAN) {
                         "'${pkg.fileName}' berhasil dibuat & disimpan ke Vault!"
@@ -357,6 +382,9 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
                     "$fileName saved to Vault!"
                 }
             )
+            if (prefs.autoBackupEnabled) {
+                runBackupInternal(showToast = false)
+            }
         }
     }
 
@@ -402,6 +430,9 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
                 skillDao.insert(entity)
             }
             prefsRepo.setActiveSkillId(newId)
+            if (preferences.value.autoBackupEnabled) {
+                runBackupInternal(showToast = false)
+            }
         }
     }
 
@@ -484,12 +515,216 @@ class ArieViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    fun setAutoBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.setAutoBackupEnabled(enabled)
+            if (enabled) {
+                runBackupInternal(showToast = false)
+            }
+        }
+    }
+
+    fun onBackupFolderSelected(treeUri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            try {
+                app.contentResolver.takePersistableUriPermission(treeUri, flags)
+            } catch (e: Exception) {
+                Log.w(TAG, "Persistable URI permission note", e)
+            }
+            val label = treeUri.lastPathSegment?.substringAfterLast(':')?.ifBlank { "Folder Terpilih" } ?: "Folder Terpilih"
+            prefsRepo.setBackupFolder(treeUri.toString(), label)
+            prefsRepo.setAutoBackupEnabled(true)
+            runBackupInternal(showToast = true)
+        }
+    }
+
+    fun runBackupNow() {
+        viewModelScope.launch {
+            runBackupInternal(showToast = true)
+        }
+    }
+
+    fun restoreBackupFromUri(fileUri: Uri) {
+        viewModelScope.launch {
+            val isId = preferences.value.uiLanguage == UiLanguage.INDONESIAN
+            try {
+                val jsonText = backupManager.readTextFromUri(fileUri)
+                if (jsonText.isBlank()) {
+                    _toastEvents.emit(if (isId) "File backup kosong." else "Backup file is empty.")
+                    return@launch
+                }
+                val parsed = backupManager.parseBackupJson(jsonText)
+                parsed.skills.forEach { skillDao.insert(it) }
+                parsed.artifacts.forEach { addonDao.insert(it) }
+                _toastEvents.emit(
+                    if (isId) {
+                        "Restore sukses: ${parsed.artifacts.size} kode & ${parsed.skills.size} skill."
+                    } else {
+                        "Restored ${parsed.artifacts.size} artifacts & ${parsed.skills.size} skills."
+                    }
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Restore backup failed", e)
+                _toastEvents.emit(e.localizedMessage ?: "Restore failed")
+            }
+        }
+    }
+
+    private suspend fun runBackupInternal(showToast: Boolean) {
+        val prefs = preferences.first()
+        val currentAddons = addonDao.observeAllAddons().first()
+        val currentSkills = skillDao.observeAllSkills().first()
+        val currentMsgs = chatDao.observeMessages().first()
+
+        val result = backupManager.performAutoBackup(
+            addons = currentAddons,
+            skills = currentSkills,
+            messages = currentMsgs,
+            safTreeUriString = prefs.backupFolderUri,
+            safFolderLabel = prefs.backupFolderLabel
+        )
+        _lastBackupResult.value = result
+        if (showToast) {
+            val isId = prefs.uiLanguage == UiLanguage.INDONESIAN
+            val msg = if (result.success) {
+                if (isId) {
+                    "Auto-backup (${result.artifactFilesWritten} file + JSON) ke ${result.destinationLabel}"
+                } else {
+                    "Auto-backup (${result.artifactFilesWritten} files + JSON) to ${result.destinationLabel}"
+                }
+            } else {
+                result.errorMessage ?: "Backup failed"
+            }
+            _toastEvents.emit(msg)
+        }
+    }
+
     fun playAvatarReferenceSample() {
         ttsManager.playAvatarReferenceSample()
     }
 
+    fun playAutoAnimeWelcomeVoice() {
+        val prefs = preferences.value
+        playAvatarReferenceSample()
+        val isId = prefs.uiLanguage == UiLanguage.INDONESIAN
+        val greeting = if (isId) {
+            "Yokoso! Selamat datang di Arie tujuh delapan Studio. Silakan masukkan akun dan kata sandi Anda."
+        } else {
+            "Yokoso! Welcome to Arie seven eight Studio. Please enter your account and password."
+        }
+        ttsManager.speak(
+            rawText = greeting,
+            utteranceId = "anime_welcome_auto_${System.currentTimeMillis()}",
+            languageMode = if (isId) TtsLanguageMode.INDONESIAN else TtsLanguageMode.ENGLISH,
+            voiceProfile = prefs.voiceProfile,
+            useNeuralVoice = true,
+            speechRate = prefs.ttsSpeechRate,
+            pitch = prefs.ttsPitch,
+            fallbackToReferenceSampleOnError = true
+        )
+    }
+
     fun stopSpeaking() {
         ttsManager.stop()
+    }
+
+    fun setCustomCutsceneVideo(uri: Uri) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            try {
+                app.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "Video URI permission note", e)
+            }
+            prefsRepo.setCustomCutsceneUri(uri.toString())
+            val isId = preferences.value.uiLanguage == UiLanguage.INDONESIAN
+            _toastEvents.emit(
+                if (isId) "Video katsin latar belakang berhasil diperbarui!"
+                else "Cutscene background video updated!"
+            )
+        }
+    }
+
+    fun resetCutsceneVideo() {
+        viewModelScope.launch {
+            prefsRepo.setCustomCutsceneUri("")
+            val isId = preferences.value.uiLanguage == UiLanguage.INDONESIAN
+            _toastEvents.emit(
+                if (isId) "Kembali ke video katsin bawaan 9.95 detik."
+                else "Restored default 9.95s cutscene video."
+            )
+        }
+    }
+
+    fun attemptUnlock(email: String, password: String): Boolean {
+        val isId = preferences.value.uiLanguage == UiLanguage.INDONESIAN
+        return if (AppLockManager.verifyCredentials(email, password)) {
+            backgroundedAtMs = null
+            _lockState.value = AppLockState(
+                isUnlocked = true,
+                lockReason = _lockState.value.lockReason,
+                errorMessage = null,
+                failedAttempts = 0
+            )
+            true
+        } else {
+            val attempts = _lockState.value.failedAttempts + 1
+            _lockState.value = _lockState.value.copy(
+                isUnlocked = false,
+                failedAttempts = attempts,
+                errorMessage = if (isId) {
+                    "Akun atau password salah. Gunakan akun & kata sandi khusus Arie.7.8."
+                } else {
+                    "Invalid account or password. Enter your Arie.7.8 credentials."
+                }
+            )
+            false
+        }
+    }
+
+    fun clearLockError() {
+        if (_lockState.value.errorMessage != null) {
+            _lockState.value = _lockState.value.copy(errorMessage = null)
+        }
+    }
+
+    fun lockAppNow() {
+        backgroundedAtMs = null
+        ttsManager.stop()
+        _lockState.value = AppLockState(
+            isUnlocked = false,
+            lockReason = LockReason.MANUAL_LOCK,
+            errorMessage = null,
+            failedAttempts = 0
+        )
+    }
+
+    fun onAppBackgrounded() {
+        if (_lockState.value.isUnlocked) {
+            backgroundedAtMs = SystemClock.elapsedRealtime()
+        }
+    }
+
+    fun onAppForegrounded() {
+        val leftAt = backgroundedAtMs
+        backgroundedAtMs = null
+        if (leftAt != null && _lockState.value.isUnlocked) {
+            val elapsed = SystemClock.elapsedRealtime() - leftAt
+            if (elapsed >= AppLockManager.AUTO_LOCK_TIMEOUT_MS) {
+                ttsManager.stop()
+                _lockState.value = AppLockState(
+                    isUnlocked = false,
+                    lockReason = LockReason.TIMEOUT_20S,
+                    errorMessage = null,
+                    failedAttempts = 0
+                )
+            }
+        }
     }
 
     fun buildExportCodeIntent(title: String, languageOrFileName: String, sourceCode: String): Intent {
