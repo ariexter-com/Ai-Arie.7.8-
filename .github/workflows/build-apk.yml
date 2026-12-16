@@ -22,6 +22,11 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure gradle wrapper exists (Gradle 9.3.1)
+        run: |
+          gradle wrapper --gradle-version 9.3.1
+          chmod +x gradlew
+
       - name: Ensure debug keystore exists for CI signing
         run: |
           if [ ! -f debug.keystore ]; then
