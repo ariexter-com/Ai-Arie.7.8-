@@ -1,0 +1,6 @@
+{
+  "name": "Arie.7.8",
+  "description": "Arie.7.8 Autonomous AI Agent with Java, Python, and Blender Add-on skills, customizable Themes, and bilingual EN/ID Text-to-Speech.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

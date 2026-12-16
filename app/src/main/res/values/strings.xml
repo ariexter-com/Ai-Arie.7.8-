@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Arie.7.8</string>
+    <string name="app_tagline">AI Agent • Java, Python &amp; Blender</string>
+    <string name="nav_studio">Agent</string>
+    <string name="nav_vault">Forge &amp; Vault</string>
+    <string name="nav_skills">Skills</string>
+    <string name="nav_theme_tts">Theme &amp; TTS</string>
+    <string name="badge_no_token">Permanent • No Token</string>
+    <string name="cd_arie_avatar">Arie.7.8 AI Agent Avatar</string>
+    <string name="cd_studio_hero">Arie.7.8 Studio Banner</string>
+    <string name="cd_send_message">Send message</string>
+    <string name="cd_speak_message">Speak message aloud</string>
+    <string name="cd_stop_tts">Stop speech</string>
+    <string name="cd_copy_code">Copy code</string>
+    <string name="cd_export_py">Export code file</string>
+    <string name="cd_save_addon">Save to Code Vault</string>
+</resources>
